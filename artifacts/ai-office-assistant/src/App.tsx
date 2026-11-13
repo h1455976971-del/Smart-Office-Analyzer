@@ -1,5 +1,15 @@
 import { useCallback, useMemo, useRef, useState, type ChangeEvent, type DragEvent, type ReactNode } from 'react';
 import * as XLSX from 'xlsx';
+import AnalyticsPanel from '@/components/analytics-panel';
+import {
+  analyzeBusinessData,
+  type AnalysisCell,
+  type AnalysisRow,
+} from '@/lib/business-analysis';
+import {
+  createAnalysisReportWorkbook,
+  getAnalysisReportFileName,
+} from '@/lib/analysis-report';
 import {
   AlertCircle,
   ChevronDown,
@@ -16,8 +26,8 @@ import {
 } from 'lucide-react';
 
 const PREVIEW_LIMIT = 40;
-type CellValue = string | number | boolean | Date | null | undefined;
-type ParsedRecord = { cells: CellValue[]; rowNumber: number };
+type CellValue = AnalysisCell;
+type ParsedRecord = AnalysisRow;
 type SheetAnalysis = {
   headers: string[];
   records: ParsedRecord[];
@@ -81,6 +91,7 @@ function App() {
   const [fileSize, setFileSize] = useState('');
   const [selectedSheet, setSelectedSheet] = useState('');
   const [error, setError] = useState('');
+  const [exportMessage, setExportMessage] = useState('');
   const [loading, setLoading] = useState(false);
   const [dragging, setDragging] = useState(false);
 
@@ -100,12 +111,14 @@ function App() {
     setFileSize('');
     setSelectedSheet('');
     setError('');
+    setExportMessage('');
     if (inputRef.current) inputRef.current.value = '';
   }, []);
 
   const processFile = useCallback(async (file?: File) => {
     if (!file) return;
     setError('');
+    setExportMessage('');
     const extension = file.name.split('.').pop()?.toLowerCase();
     if (!['xlsx', 'csv'].includes(extension ?? '')) {
       setError('暂不支持这个文件格式。请选择 .xlsx 或 .csv 文件。');
@@ -118,11 +131,18 @@ function App() {
     setLoading(true);
     try {
       const buffer = await file.arrayBuffer();
-      const parsed = XLSX.read(buffer, {
-        type: 'array',
-        cellDates: true,
-        dense: false,
-      });
+      const parsed =
+        extension === 'csv'
+          ? XLSX.read(new TextDecoder('utf-8').decode(buffer), {
+              type: 'string',
+              cellDates: true,
+              dense: false,
+            })
+          : XLSX.read(buffer, {
+              type: 'array',
+              cellDates: true,
+              dense: false,
+            });
       if (!parsed.SheetNames.length) throw new Error('文件中没有可读取的工作表。');
       setWorkbook(parsed);
       setFileName(file.name);
@@ -150,6 +170,32 @@ function App() {
   const current = analysis?.value;
   const sheetError = analysis?.error ?? '';
   const visibleRows = current?.records.slice(0, PREVIEW_LIMIT) ?? [];
+  const businessAnalysis = useMemo(
+    () =>
+      current
+        ? analyzeBusinessData(current.headers, current.records)
+        : null,
+    [current],
+  );
+
+  const handleExportReport = useCallback(() => {
+    if (!current || !businessAnalysis) return;
+    try {
+      const report = createAnalysisReportWorkbook({
+        fileName,
+        sheetName: selectedSheet,
+        headers: current.headers,
+        records: current.records,
+        analysis: businessAnalysis,
+      });
+      XLSX.writeFile(report, getAnalysisReportFileName(fileName), {
+        compression: true,
+      });
+      setExportMessage('分析报告已生成并开始下载。');
+    } catch {
+      setExportMessage('报告生成失败，请重试或检查浏览器的下载设置。');
+    }
+  }, [businessAnalysis, current, fileName, selectedSheet]);
 
   return (
     <div className="app-shell">
@@ -309,6 +355,20 @@ function App() {
             </>
           )}
         </section>
+
+        {businessAnalysis && current && (
+          <>
+            <AnalyticsPanel
+              analysis={businessAnalysis}
+              onExport={handleExportReport}
+            />
+            {exportMessage && (
+              <p className="export-status" role="status" data-testid="status-export-report">
+                {exportMessage}
+              </p>
+            )}
+          </>
+        )}
 
         <aside className="privacy-note">
           <ShieldCheck size={17} />
