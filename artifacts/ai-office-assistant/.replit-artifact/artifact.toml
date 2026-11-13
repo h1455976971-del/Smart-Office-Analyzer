@@ -1,0 +1,28 @@
+kind = "web"
+previewPath = "/"
+title = "AI智能办公助手"
+description = "在浏览器本地读取 Excel 和 CSV 文件，统计表格结构、检查空值与重复行，并预览真实数据。"
+version = "1.0.0"
+id = "artifacts/ai-office-assistant"
+router = "path"
+
+[[services]]
+name = "web"
+paths = [ "/" ]
+localPort = 20682
+
+[services.development]
+run = "pnpm --filter @workspace/ai-office-assistant run dev"
+
+[services.production]
+build = [ "pnpm", "--filter", "@workspace/ai-office-assistant", "run", "build" ]
+serve = "static"
+publicDir = "artifacts/ai-office-assistant/dist/public"
+
+[[services.production.rewrites]]
+from = "/*"
+to = "/index.html"
+
+[services.env]
+PORT = "20682"
+BASE_PATH = "/"
